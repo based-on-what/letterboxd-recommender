@@ -159,7 +159,7 @@ Cuando el circuito está abierto, `get_all_rated_films` sirve el perfil desde la
 | `SCRAPE_POOL_SIZE` | No | `6` | Threads del pool compartido de scraping (`executors.py`, por proceso) |
 | `WORK_POOL_SIZE` | No | `8` | Threads del pool compartido de enriquecimiento/recomendación (`executors.py`, por proceso) |
 | `PIPELINE_POOL_SIZE` | No | `4` | Jobs asíncronos de recomendación concurrentes por proceso |
-| `JOB_RESULT_TTL` | No | `900` | Segundos que el resultado de `/api/result` queda disponible |
+| `JOB_RESULT_TTL` | No | `3600` | Segundos que un job async (pendiente o terminado) queda disponible en `/api/result`. Es el tope real de duración de un perfil: si el pipeline tarda más, el poll recibe 404 |
 | `LETTERBOXD_HTTP_TIMEOUT` | No | `12` | Timeout (s) de requests a Letterboxd (requests/cloudscraper/curl_cffi) |
 | `TMDB_HTTP_TIMEOUT` | No | `12` | Timeout (s) de requests a TMDB |
 | `CAMOUFOX_TIMEOUT` | No | `20` | Timeout (s) de carga de página del fallback camoufox |
@@ -293,7 +293,7 @@ web: gunicorn main:app --bind 0.0.0.0:$PORT --workers 2 --worker-class gthread -
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **letterboxd-recommender** (914 symbols, 1873 relationships, 79 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **letterboxd-recommender** (916 symbols, 1875 relationships, 79 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > If any GitNexus tool warns the index is stale, run `npx gitnexus analyze` in terminal first.
 
