@@ -13,7 +13,6 @@ import logging
 import os
 
 from flask import Flask
-from flask_cors import CORS
 
 logging.getLogger('httpx').setLevel(logging.WARNING)
 logging.basicConfig(
@@ -27,7 +26,6 @@ _queue_handler = _QueueHandler()
 logger.addHandler(_queue_handler)
 
 app = Flask(__name__, static_folder='static', static_url_path='')
-CORS(app)
 
 from limiter import limiter
 limiter.init_app(app)

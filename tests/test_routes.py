@@ -46,6 +46,14 @@ def test_tmdb_attribution_uses_required_notice_and_logo():
     assert notice in client.get('/').data
 
 
+def test_no_cors_headers_for_cross_origin_requests():
+    # The frontend is same-origin; no route should hand out CORS headers.
+    client = main.app.test_client()
+    resp = client.get('/_health', headers={'Origin': 'https://evil.example'})
+    assert resp.status_code == 200
+    assert 'Access-Control-Allow-Origin' not in resp.headers
+
+
 def test_health_includes_incident_snapshot():
     client = main.app.test_client()
     resp = client.get('/_health')

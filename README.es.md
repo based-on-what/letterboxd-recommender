@@ -67,7 +67,6 @@ Si el scraping en vivo de Letterboxd falla (circuit breaker abierto), la API dev
 
 - **[Python 3.10+](https://www.python.org/)**: Lenguaje principal de la aplicacion
 - **[Flask 3.1](https://flask.palletsprojects.com/)**: Framework web ligero con routing via Blueprint
-- **[Flask-CORS](https://flask-cors.readthedocs.io/)**: Headers de Cross-Origin Resource Sharing
 - **[BeautifulSoup4](https://www.crummy.com/software/BeautifulSoup/)**: Parseo de HTML para el scraping de Letterboxd
 - **[Requests](https://requests.readthedocs.io/)**: Cliente HTTP para scraping y llamadas a APIs
 - **[cloudscraper](https://github.com/VeNoMouS/cloudscraper)**: Fallback anti-bot nivel 2 (bypass de CloudFlare)

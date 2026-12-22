@@ -67,7 +67,6 @@ If live Letterboxd scraping fails (circuit breaker open), the API returns a cach
 
 - **[Python 3.10+](https://www.python.org/)**: Core application language
 - **[Flask 3.1](https://flask.palletsprojects.com/)**: Lightweight web framework with Blueprint routing
-- **[Flask-CORS](https://flask-cors.readthedocs.io/)**: Cross-Origin Resource Sharing headers
 - **[BeautifulSoup4](https://www.crummy.com/software/BeautifulSoup/)**: HTML parsing for Letterboxd scraping
 - **[Requests](https://requests.readthedocs.io/)**: HTTP library for primary scraping and API calls
 - **[cloudscraper](https://github.com/VeNoMouS/cloudscraper)**: Anti-bot fallback tier 2 (CloudFlare bypass)

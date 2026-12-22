@@ -74,7 +74,7 @@ letterboxd-recommender/
 Orden de init en `main.py`:
 1. `load_dotenv()`
 2. Logging setup + `QueueHandler` (SSE log routing)
-3. `Flask` app + CORS
+3. `Flask` app (sin CORS, ver Convenciones)
 4. `limiter.init_app(app)` (deferred init — limiter se importa antes pero se conecta al app aquí)
 5. `routes.bp` registration
 
@@ -228,6 +228,7 @@ Al agregar tests nuevos, mantener el patrón `import main` y parchear a través 
 - Commits con prefijos: `Add:`, `Fix:`, `Update:`, `Docs:`, `Refactor:`.
 - Logs: usar `logger.info` / `logger.warning` / `logger.error` / `logger.debug`. Nunca `print()`.
 - No exponer detalles de infraestructura en mensajes de error HTTP al cliente.
+- **Sin CORS.** El frontend lo sirve esta misma app y llama a la API con rutas relativas, asi que nada legitimo es cross-origin. No volver a agregar `CORS(app)`: con `origins="*"` cualquier sitio podia usar la API (y su cuota de TMDB y Letterboxd) desde el navegador de un visitante.
 
 ---
 
