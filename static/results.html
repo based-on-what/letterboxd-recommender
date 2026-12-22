@@ -384,13 +384,21 @@
     <div class="results-counter" id="resultsCounter">Showing 0 of 0 films</div>
 
     <div class="movies-grid" id="grid"></div>
+
+    <p class="byline">
+      Film data from <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">TMDB</a>,
+      streaming data from <a href="https://www.justwatch.com" target="_blank" rel="noopener noreferrer">JustWatch</a>.
+      This product uses the TMDB API but is not endorsed or certified by TMDB.
+      &middot; <a href="/legal">Terms &amp; Privacy</a>
+    </p>
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="/app.js?v=3"></script>
   <script>
     // Global variables
-    const username = window.location.pathname.substring(1);
+    // Last path segment: works for /users/<name> and legacy /<name> links.
+    const username = decodeURIComponent(window.location.pathname.split('/').filter(Boolean).pop() || '');
     let moviesData = [];
     let originalMoviesData = [];
     let selectedPlatforms = new Set();

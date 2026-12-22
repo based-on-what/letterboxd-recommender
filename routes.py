@@ -184,6 +184,20 @@ def home():
     return current_app.send_static_file('index.html')
 
 
+@bp.route('/legal', methods=['GET'])
+def legal():
+    return current_app.send_static_file('legal.html')
+
+
+@bp.route('/users/<username>', methods=['GET'])
+def user_results(username):
+    # Namespaced so usernames that collide with site pages (e.g. "legal")
+    # still get a results page; /<username> stays for links already shared.
+    if not _USERNAME_RE.match(username):
+        return jsonify({'error': 'invalid username format'}), 404
+    return current_app.send_static_file('results.html')
+
+
 @bp.route('/favicon.ico')
 def favicon():
     return ('', 204)

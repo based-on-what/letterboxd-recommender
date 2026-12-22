@@ -221,7 +221,7 @@ gunicorn -c gunicorn.conf.py main:app
 2. Ingresa un nombre de usuario de Letterboxd (ej: `karsten`, `davidehrlich`)
 3. Selecciona tu pais para la disponibilidad en streaming
 4. Haz clic en **Get Recommendations**
-5. Ve los resultados en `http://localhost:8080/<username>`
+5. Ve los resultados en `http://localhost:8080/users/<username>`
 
 ---
 
@@ -380,7 +380,9 @@ Los tres streams requieren el parametro `request_id` que devuelve `/api/recommen
 | Ruta | Descripcion |
 |------|-------------|
 | `GET /` | Pagina de inicio con el input de usuario |
-| `GET /<username>` | Pagina de resultados para un usuario |
+| `GET /users/<username>` | Pagina de resultados para un usuario |
+| `GET /<username>` | URL antigua de resultados, se mantiene por los enlaces ya compartidos |
+| `GET /legal` | Terminos de uso y aviso de privacidad |
 
 ---
 

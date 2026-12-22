@@ -244,7 +244,9 @@ Al agregar tests nuevos, mantener el patrón `import main` y parchear a través 
 | `GET` | `/api/recommendations-stream` | 20/min | SSE: recomendaciones según llegan |
 | `GET` | `/api/status-stream` | 20/min | SSE: estado del pipeline |
 | `GET` | `/` | — | Landing page |
-| `GET` | `/<username>` | — | Página de resultados |
+| `GET` | `/users/<username>` | - | Página de resultados (la que usa el frontend) |
+| `GET` | `/<username>` | - | Resultados, URL antigua; tambien sirve assets de static/ |
+| `GET` | `/legal` | - | Términos de uso y privacidad |
 
 **Validación de username:** `^[a-zA-Z0-9_-]{1,50}$`
 

@@ -20,6 +20,21 @@ def test_routes_health_get_pages_recommend():
     assert 'request_id' in body
 
 
+def test_legal_page_and_namespaced_user_results():
+    client = main.app.test_client()
+    legal = client.get('/legal')
+    assert legal.status_code == 200
+    assert b'Terms of use' in legal.data
+    assert b'href="/legal"' in client.get('/').data
+
+    # A user named "legal" still reaches a results page under /users/.
+    results = client.get('/users/legal')
+    assert results.status_code == 200
+    assert b'Terms of use' not in results.data
+    assert client.get('/karsten').data == results.data  # legacy links keep working
+    assert client.get('/users/not.valid').status_code == 404
+
+
 def test_health_includes_incident_snapshot():
     client = main.app.test_client()
     resp = client.get('/_health')

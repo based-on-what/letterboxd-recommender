@@ -294,6 +294,8 @@
     <p class="tagline">Personalized picks generated from your Letterboxd ratings and watchlist.</p>
     <div class="byline">
       Built by <a href="https://github.com/based-on-what/letterboxd-recommender" target="_blank" rel="noopener noreferrer">@based-on-what</a>
+      &middot; <a href="/legal">Terms &amp; Privacy</a>
+      <br>Not affiliated with Letterboxd. Uses the TMDB API but is not endorsed or certified by TMDB.
     </div>
 
     <div id="country-info" class="country-pill">
@@ -697,7 +699,7 @@
     function navigateToRecommendations() {
       if (window.currentUsername) {
         document.body.classList.add('page-exiting');
-        setTimeout(() => { window.location.href = `/${window.currentUsername}`; }, 180);
+        setTimeout(() => { window.location.href = `/users/${encodeURIComponent(window.currentUsername)}`; }, 180);
       }
     }
 
