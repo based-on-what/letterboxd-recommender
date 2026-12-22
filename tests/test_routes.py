@@ -35,6 +35,17 @@ def test_legal_page_and_namespaced_user_results():
     assert client.get('/users/not.valid').status_code == 404
 
 
+def test_tmdb_attribution_uses_required_notice_and_logo():
+    # TMDB API terms s.3: exact notice wording plus the TMDB logo.
+    notice = b'uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB'
+    client = main.app.test_client()
+    for path in ('/users/someone', '/legal'):
+        page = client.get(path).data
+        assert notice in page
+        assert b'class="tmdb-logo"' in page
+    assert notice in client.get('/').data
+
+
 def test_health_includes_incident_snapshot():
     client = main.app.test_client()
     resp = client.get('/_health')
