@@ -46,6 +46,13 @@
       username may appear in server logs. The profile data is cached on the server for up to
       7 days so repeat requests do not hit Letterboxd again; results are kept for about an
       hour.</li>
+    <li><strong>A Letterboxd data export you upload</strong> (the ZIP, or ratings.csv and
+      watched.csv), if you use that instead of a username. The file is processed in the
+      server's memory and discarded: it is never written to disk, stored or logged. Only the film
+      titles, years, ratings and watched films are read from ratings.csv and watched.csv; the
+      other files in the ZIP (profile, diary, reviews, likes) are not opened. Film titles are looked
+      up on TMDB and may appear in server logs while recommendations are built, as they do for a
+      profile. The resulting recommendations are kept for about an hour.</li>
     <li><strong>Your approximate country</strong>, detected from your IP address by
       <a href="https://ipapi.co/privacy/">ipapi.co</a> (your browser calls it directly) and used
       to look up streaming availability.</li>

@@ -285,7 +285,7 @@ Rate-limited to 10 requests/minute.
 POST /api/recommend
 ```
 
-Rate-limited to 5 requests/minute.
+Rate-limited to 5 requests/minute per IP, shared with `/api/recommend/upload`.
 
 **Request:**
 ```json
@@ -308,6 +308,32 @@ Rate-limited to 5 requests/minute.
 
 ```json
 { "request_id": "550e8400-e29b-41d4-a716-446655440000", "username": "karsten", "status": "accepted" }
+```
+
+---
+
+### Generate Recommendations from a Data Export
+
+```http
+POST /api/recommend/upload
+Content-Type: multipart/form-data
+```
+
+Same async flow as `/api/recommend`, but the films come from the user's Letterboxd data export (Settings -> Data -> Export your data) instead of a profile scrape. Rate-limited to 5 requests/minute per IP, shared with `/api/recommend`.
+
+**Form fields:**
+- `export` (file): the export `.zip`. Only the top-level `ratings.csv` and `watched.csv` are read.
+- `ratings` (file) and optionally `watched` (file): the `.csv` files on their own, instead of `export`.
+- `country`, `count`, `include_streaming`, `request_id` (optional): as in `/api/recommend` (`include_streaming=false` to disable).
+
+Films in `ratings.csv` keep their rating (0.5 to 5); films only in `watched.csv` are sent as unrated, like `include_unrated` on a scrape. The `Year` column is passed to the TMDB lookup.
+
+The upload is processed in memory and never written to disk. Limits: 5 MB per request (`413`), 20 MB uncompressed for the CSVs inside the ZIP (zip-bomb guard). A wrong file type, a ZIP without `ratings.csv`, missing columns, a rating off the half-star scale or an export with no films return `400` with an `error` message.
+
+**Response:** `202 Accepted`, then poll `GET /api/result` and use the SSE streams as with `/api/recommend`. The final payload has `"username": null`, `"pages": 0` and `"source": "export"`.
+
+```json
+{ "request_id": "550e8400-e29b-41d4-a716-446655440000", "source": "export", "status": "accepted" }
 ```
 
 ---

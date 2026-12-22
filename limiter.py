@@ -1,5 +1,5 @@
 """
-limiter.py — Flask-Limiter singleton using deferred init_app pattern.
+limiter.py - Flask-Limiter singleton using deferred init_app pattern.
 
 Import `limiter` in routes.py and apply @limiter.limit() decorators.
 In main.py, call limiter.init_app(app) before registering the blueprint.
@@ -53,6 +53,8 @@ except ImportError:
             def deco(func):
                 return func
             return deco
+
+        shared_limit = limit
 
         def init_app(self, app):
             pass

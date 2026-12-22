@@ -136,6 +136,56 @@
       cursor: wait;
     }
 
+    .upload-row {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.45rem;
+      width: 100%;
+      max-width: 440px;
+    }
+
+    .upload-or { color: var(--text-3); font-size: 0.78rem; }
+
+    /* The native file input stays in the DOM for keyboard and screen
+       readers; its label is the visible button. */
+    .upload-row input[type="file"] {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      overflow: hidden;
+    }
+
+    .upload-btn {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 0.72rem 1.35rem;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--text-1);
+      font-size: 0.88rem;
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .upload-btn:hover { border-color: var(--accent); }
+    .upload-row input[type="file"]:focus-visible + .upload-btn {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px oklch(72% 0.11 143 / 0.14);
+    }
+    .upload-row input[type="file"]:disabled + .upload-btn {
+      color: var(--text-3);
+      border-color: var(--border);
+      cursor: wait;
+    }
+
+    .upload-hint { color: var(--text-3); font-size: 0.76rem; text-align: center; }
+
     #recommendations-btn {
       display: none;
       width: 100%;
@@ -306,6 +356,12 @@
       <input type="text" id="username" placeholder="e.g. davidehrlich" onkeypress="if(event.key==='Enter')startProcess()" autocomplete="off" spellcheck="false">
       <button id="btn" onclick="startProcess()">Recommend</button>
     </div>
+    <div class="upload-row" id="upload-row">
+      <span class="upload-or">or</span>
+      <input type="file" id="export-file" accept=".zip,.csv" onchange="startUpload(this)" aria-describedby="upload-hint">
+      <label for="export-file" class="upload-btn">Upload your Letterboxd export (.zip)</label>
+      <span class="upload-hint" id="upload-hint">Letterboxd: Settings &rarr; Data &rarr; Export your data. Read in memory, never stored.</span>
+    </div>
     <button id="recommendations-btn" onclick="navigateToRecommendations()"></button>
 
     <div id="loading" class="loading-box">
@@ -372,9 +428,9 @@
       const statusEl = document.querySelector('.status');
       if (!statusEl) return;
       if (state === 'reconnecting') {
-        statusEl.textContent = 'Reconnecting…';
+        statusEl.textContent = 'Reconnecting...';
       } else if (state === 'failed') {
-        statusEl.textContent = 'Live updates lost — results will still load when ready.';
+        statusEl.textContent = 'Live updates lost - results will still load when ready.';
       } else {
         statusEl.textContent = 'Analyzing profile & fetching data...';
       }
@@ -422,7 +478,7 @@
               const ratio = totalSeedFilms > 0 ? Math.min(1, processedSeedFilms / totalSeedFilms) : 0;
               const pct = 60 + Math.round(ratio * 35);
               setProgress(pct, `Analyzing favorites: ${processedSeedFilms}/${Math.max(totalSeedFilms, processedSeedFilms)}`);
-              addLiveLogLine(`Analyzing: ${payload.title} (${payload.user_rating || 0}★)`);
+              addLiveLogLine(`Analyzing: ${payload.title} (${payload.user_rating || 0}/5)`);
             }
           } catch (_e) {}
         }
@@ -466,13 +522,13 @@
     function updateProgressFromLog(message) {
       const text = String(message || '');
 
-      // Phase: fetching profile (0→25%)
+      // Phase: fetching profile (0->25%)
       if (_RE_FETCHED.test(text)) {
         setProgress(25, 'Profile fetched, enriching with TMDB...');
         return;
       }
 
-      // Phase: TMDB enrichment (25→55%) — updated on every progress log line
+      // Phase: TMDB enrichment (25->55%) - updated on every progress log line
       const enrichMatch = _RE_ENRICH_PROGRESS.exec(text);
       if (enrichMatch) {
         const done  = Number.parseInt(enrichMatch[1], 10);
@@ -620,13 +676,45 @@
     }
 
     // Kick off the recommendation workflow for a provided username.
-    async function startProcess() {
+    function startProcess() {
       const username = document.getElementById('username').value.trim();
       if (!username) return alert('Please enter a username');
+      runRecommendation({
+        submit: (requestId) => fetchWithTimeout('/api/recommend', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({username, country: userCountry, request_id: requestId})
+        }),
+        cacheKey: () => `lb_data_${username}`,
+        resultsUrl: () => `/users/${encodeURIComponent(username)}`,
+        buttonLabel: `View ${username}'s recommendations`,
+      });
+    }
 
+    // Same workflow fed by the user's Letterboxd data export (.zip or ratings.csv).
+    function startUpload(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const field = file.name.toLowerCase().endsWith('.csv') ? 'ratings' : 'export';
+      runRecommendation({
+        submit: (requestId) => {
+          const form = new FormData();
+          form.append(field, file);
+          form.append('country', userCountry);
+          form.append('request_id', requestId);
+          return fetchWithTimeout('/api/recommend/upload', {method: 'POST', body: form});
+        },
+        cacheKey: (requestId) => `lb_data_export_${requestId}`,
+        resultsUrl: (requestId) => `/export/${encodeURIComponent(requestId)}`,
+        buttonLabel: 'View your recommendations',
+      }).finally(() => { input.value = ''; });
+    }
+
+    async function runRecommendation({submit, cacheKey, resultsUrl, buttonLabel}) {
       clearLiveRecommendations();
 
       document.getElementById('btn').disabled = true;
+      document.getElementById('export-file').disabled = true;
       document.getElementById('loading').style.display = 'block';
 
       activeRequestId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `req-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -642,11 +730,7 @@
       timerInterval = setInterval(updateTimer, 50);
 
       try {
-        const response = await fetchWithTimeout('/api/recommend', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({username, country: userCountry, request_id: activeRequestId})
-        });
+        const response = await submit(activeRequestId);
 
         let data = await response.json();
         if (!response.ok && response.status !== 202) throw new Error(data.error || 'Unknown error');
@@ -662,8 +746,7 @@
         const endTime = new Date();
         const totalTime = endTime - startTime;
 
-        const cacheKey = `lb_data_${username}`;
-        localStorage.setItem(cacheKey, JSON.stringify({
+        localStorage.setItem(cacheKey(activeRequestId), JSON.stringify({
           data: data,
           timestamp: new Date().getTime(),
           executionTime: totalTime
@@ -679,14 +762,16 @@
         setProgress(100, 'Progress: 100%');
 
         const recBtn = document.getElementById('recommendations-btn');
-        recBtn.textContent = `View ${username}'s recommendations`;
+        recBtn.textContent = buttonLabel;
         recBtn.style.display = 'block';
+        document.getElementById('upload-row').style.display = 'none';
 
-        window.currentUsername = username;
+        window.currentResultsUrl = resultsUrl(activeRequestId);
 
       } catch (e) {
         clearInterval(timerInterval);
         document.getElementById('btn').disabled = false;
+        document.getElementById('export-file').disabled = false;
         document.getElementById('loading').style.display = 'none';
         disconnectFromLogsStream();
         disconnectFromRecommendationsStream();
@@ -695,11 +780,11 @@
       }
     }
 
-    // Redirect to the results page for the current user.
+    // Redirect to the results page of the finished run.
     function navigateToRecommendations() {
-      if (window.currentUsername) {
+      if (window.currentResultsUrl) {
         document.body.classList.add('page-exiting');
-        setTimeout(() => { window.location.href = `/users/${encodeURIComponent(window.currentUsername)}`; }, 180);
+        setTimeout(() => { window.location.href = window.currentResultsUrl; }, 180);
       }
     }
 

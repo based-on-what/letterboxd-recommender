@@ -1,5 +1,5 @@
 """
-recommender.py — Public facade + backward-compat re-exports.
+recommender.py - Public facade + backward-compat re-exports.
 
 MovieRecommender composes LetterboxdClient, TmdbClient, and StreamingClient.
 All domain logic lives in services/; all I/O lives in infra/.
@@ -15,6 +15,7 @@ from infra.http import (
     LETTERBOXD_CIRCUIT_FAILURE_THRESHOLD,
 )
 from infra.letterboxd import LetterboxdClient
+from infra.letterboxd_export import ExportError, MAX_UNCOMPRESSED_BYTES, films_from_csv, films_from_zip
 from infra.tmdb import TmdbClient
 from infra.streaming import StreamingClient, sjw
 from services.enricher import enrich_film_task
@@ -39,11 +40,15 @@ __all__ = [
     "session",
     "sjw",
     "ENRICH_WORKERS",
+    "ExportError",
+    "MAX_UNCOMPRESSED_BYTES",
+    "films_from_csv",
+    "films_from_zip",
 ]
 
 
 # ---------------------------------------------------------------------------
-# MovieRecommender — thin orchestrator, same public surface as before
+# MovieRecommender - thin orchestrator, same public surface as before
 # ---------------------------------------------------------------------------
 class MovieRecommender:
     """

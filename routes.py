@@ -1,5 +1,5 @@
 """
-routes.py — Flask Blueprint. HTTP only: parse input, call services, return JSON.
+routes.py - Flask Blueprint. HTTP only: parse input, call services, return JSON.
 
 No business logic here. Enrichment, preference analysis, and recommendation
 generation are orchestrated by MovieRecommender; the route just tracks timing
@@ -16,13 +16,18 @@ from concurrent.futures import as_completed
 from uuid import uuid4
 
 from flask import Blueprint, Response, current_app, g, jsonify, request, stream_with_context
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from cache import cache
 from executors import PIPELINE_EXECUTOR, WORK_EXECUTOR, WORK_POOL_SIZE, submit_with_context
 from limiter import limiter
 from recommender import (
     IS_DEV,
+    MAX_UNCOMPRESSED_BYTES,
+    ExportError,
     MovieRecommender,
+    films_from_csv,
+    films_from_zip,
     _export_debug_json,
     enrich_film_task,
     normalize_title,
@@ -43,6 +48,11 @@ logger = logging.getLogger("letterboxd-recommender")
 bp = Blueprint('api', __name__)
 
 _USERNAME_RE = re.compile(r'^[a-zA-Z0-9_-]{1,50}$')
+_REQUEST_ID_RE = re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
+
+# Both entry points start the same expensive pipeline: one budget per IP,
+# so alternating username and upload cannot double the rate.
+_recommend_limit = limiter.shared_limit('5 per minute', scope='recommend')
 
 JOB_RESULT_TTL = int(os.getenv('JOB_RESULT_TTL', '3600'))  # seconds a pending/finished async job stays fetchable
 
@@ -198,6 +208,15 @@ def user_results(username):
     return current_app.send_static_file('results.html')
 
 
+@bp.route('/export/<request_id>', methods=['GET'])
+def export_results(request_id):
+    # Results of a data export upload: there is no username, so the page
+    # keys on the job id and reads /api/result instead of re-running.
+    if not _REQUEST_ID_RE.match(request_id):
+        return jsonify({'error': 'invalid request id'}), 404
+    return current_app.send_static_file('results.html')
+
+
 @bp.route('/favicon.ico')
 def favicon():
     return ('', 204)
@@ -207,7 +226,7 @@ def favicon():
 def user_view(username):
     # The catch-all outranks Flask's static route (string converter sorts
     # before path), so root assets like /styles.css land here. Usernames have
-    # no dots; anything with one is a static file — hand it back to static.
+    # no dots; anything with one is a static file - hand it back to static.
     if not _USERNAME_RE.match(username):
         return current_app.send_static_file(username)
     return current_app.send_static_file('results.html')
@@ -235,7 +254,7 @@ def get_pages():
 
 
 @bp.route('/api/recommend', methods=['POST'])
-@limiter.limit('5 per minute')
+@_recommend_limit
 def recommend():
     data = request.get_json() or {}
 
@@ -263,6 +282,47 @@ def recommend():
     return jsonify({'request_id': request_id, 'username': username, 'status': 'accepted'}), 202
 
 
+@bp.route('/api/recommend/upload', methods=['POST'])
+@_recommend_limit
+def recommend_upload():
+    """Same async contract as /api/recommend, fed by a Letterboxd data export.
+
+    multipart/form-data: either `export` (the .zip) or `ratings` (.csv) with an
+    optional `watched` (.csv); optional fields country, count,
+    include_streaming, request_id. Files are parsed in memory and discarded.
+    """
+    try:
+        films = _films_from_upload(request.files)
+    except ExportError as exc:
+        return jsonify({'error': str(exc)}), 400
+    if not films:
+        return jsonify({'error': 'the export contains no films'}), 400
+
+    form = request.form
+    data = {'country': form.get('country', 'CL'),
+            'include_streaming': form.get('include_streaming', 'true').lower() != 'false'}
+    if form.get('count', '').isdigit():
+        data['count'] = int(form['count'])
+
+    request_id = form.get('request_id') or str(uuid4())
+    if not _REQUEST_ID_RE.match(request_id):
+        return jsonify({'error': 'invalid request_id format'}), 400
+    g.request_id = request_id
+    REQUEST_ID_CTX.set(request_id)
+    _get_or_create_streams(request_id)
+
+    logger.info("Export upload accepted: %d films", len(films))
+    cache.set('jobs', request_id, {'status': 'pending'}, ttl=JOB_RESULT_TTL)
+    PIPELINE_EXECUTOR.submit(_run_pipeline_job, None, data, request_id, films)
+    return jsonify({'request_id': request_id, 'source': 'export', 'status': 'accepted'}), 202
+
+
+@bp.errorhandler(RequestEntityTooLarge)
+def _upload_too_large(_exc):
+    limit_mb = current_app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)
+    return jsonify({'error': f'upload exceeds {limit_mb} MB'}), 413
+
+
 @bp.route('/api/result', methods=['GET'])
 @limiter.limit('60 per minute')
 def job_result():
@@ -285,11 +345,30 @@ def job_result():
 # ---------------------------------------------------------------------------
 # Private helpers
 # ---------------------------------------------------------------------------
-def _run_pipeline_job(username: str, data: dict, request_id: str) -> None:
+def _films_from_upload(files) -> list:
+    export, ratings, watched = files.get('export'), files.get('ratings'), files.get('watched')
+    if export:
+        _require_extension(export, '.zip')
+        return films_from_zip(export.read(), MAX_UNCOMPRESSED_BYTES)
+    if ratings:
+        _require_extension(ratings, '.csv')
+        if watched:
+            _require_extension(watched, '.csv')
+        # MAX_CONTENT_LENGTH already bounds loose CSVs below the ZIP cap.
+        return films_from_csv(ratings.read(), watched.read() if watched else None)
+    raise ExportError('upload the export .zip as "export", or ratings.csv as "ratings"')
+
+
+def _require_extension(upload, ext: str) -> None:
+    if not (upload.filename or '').lower().endswith(ext):
+        raise ExportError(f'expected a {ext} file')
+
+
+def _run_pipeline_job(username, data: dict, request_id: str, films=None) -> None:
     """Background pipeline run; stores its outcome in the jobs cache."""
     token = REQUEST_ID_CTX.set(request_id)
     try:
-        payload, status, headers = _build_recommendation_result(username, data, request_id)
+        payload, status, headers = _build_recommendation_result(username, data, request_id, films=films)
     finally:
         REQUEST_ID_CTX.reset(token)
     cache.set(
@@ -299,16 +378,23 @@ def _run_pipeline_job(username: str, data: dict, request_id: str) -> None:
     )
 
 
-def _build_recommendation_result(username: str, data: dict, request_id: str):
-    """Run the full pipeline. Returns (payload_dict, status_code, headers_dict)."""
+def _build_recommendation_result(username, data: dict, request_id: str, films=None):
+    """Run the full pipeline. Returns (payload_dict, status_code, headers_dict).
+
+    films: an already-parsed film list (data export upload) that replaces the
+    profile scrape; username is then None.
+    """
     start = time.time()
     try:
         rec_sys = MovieRecommender(country=data.get('country', 'CL'))
 
-        logger.info("=== STARTING ANALYSIS FOR: %s ===", username)
+        logger.info("=== STARTING ANALYSIS FOR: %s ===", username or 'export upload')
 
-        # 1. Scrape user profile
-        user_films, pages = rec_sys.get_all_rated_films(username, include_unrated=True)
+        # 1. Scrape user profile, unless the films came from an export upload
+        if films is not None:
+            user_films, pages = films, 0
+        else:
+            user_films, pages = rec_sys.get_all_rated_films(username, include_unrated=True)
         logger.info("Fetched %d films in %.2fs", len(user_films), time.time() - start)
 
         if not user_films:
@@ -320,7 +406,7 @@ def _build_recommendation_result(username: str, data: dict, request_id: str):
 
         # 3. Analyse preferences
         preferences = rec_sys.analyze_preferences(enriched)
-        logger.info("Preferences — genres: %s | directors: %s | decades: %s",
+        logger.info("Preferences - genres: %s | directors: %s | decades: %s",
                     preferences.get('genres'), preferences.get('directors'), preferences.get('decades'))
 
         # 4. Generate recommendations (optional count enables early seed cancellation)
@@ -336,7 +422,7 @@ def _build_recommendation_result(username: str, data: dict, request_id: str):
             for r in recommendations:
                 r['streaming'] = []
 
-        logger.info("=== ANALYSIS COMPLETE — %.2fs total ===", time.time() - start)
+        logger.info("=== ANALYSIS COMPLETE - %.2fs total ===", time.time() - start)
 
         _signal_stream_done(request_id)
 
@@ -352,6 +438,8 @@ def _build_recommendation_result(username: str, data: dict, request_id: str):
             'recommendations': recommendations,
             'request_id': request_id,
         }
+        if films is not None:
+            payload['source'] = 'export'
         if rec_sys.used_stale_profile_cache:
             payload['data_freshness'] = 'stale_cache'
             payload['hint'] = (

@@ -285,7 +285,7 @@ Limitado a 10 requests/minuto.
 POST /api/recommend
 ```
 
-Limitado a 5 requests/minuto.
+Limitado a 5 requests/minuto por IP, compartido con `/api/recommend/upload`.
 
 **Request:**
 ```json
@@ -308,6 +308,32 @@ Limitado a 5 requests/minuto.
 
 ```json
 { "request_id": "550e8400-e29b-41d4-a716-446655440000", "username": "karsten", "status": "accepted" }
+```
+
+---
+
+### Generar Recomendaciones desde un Export de Datos
+
+```http
+POST /api/recommend/upload
+Content-Type: multipart/form-data
+```
+
+Mismo flujo asincrono que `/api/recommend`, pero las peliculas salen del export de datos de Letterboxd del usuario (Settings -> Data -> Export your data) en vez de un scraping del perfil. Limitado a 5 requests/minuto por IP, compartido con `/api/recommend`.
+
+**Campos del formulario:**
+- `export` (archivo): el `.zip` del export. Solo se leen `ratings.csv` y `watched.csv` de la raiz.
+- `ratings` (archivo) y opcionalmente `watched` (archivo): los `.csv` sueltos, en vez de `export`.
+- `country`, `count`, `include_streaming`, `request_id` (opcionales): igual que en `/api/recommend` (`include_streaming=false` para desactivarlo).
+
+Las peliculas de `ratings.csv` conservan su nota (0.5 a 5); las que solo estan en `watched.csv` se envian sin nota, como `include_unrated` en el scraping. La columna `Year` se pasa a la busqueda en TMDB.
+
+El archivo se procesa en memoria y nunca se escribe a disco. Limites: 5 MB por request (`413`) y 20 MB descomprimidos para los CSV dentro del ZIP (proteccion contra zip bombs). Un tipo de archivo incorrecto, un ZIP sin `ratings.csv`, columnas faltantes, una nota fuera de la escala de medias estrellas o un export sin peliculas devuelven `400` con un mensaje en `error`.
+
+**Respuesta:** `202 Accepted`; luego se consulta `GET /api/result` y se usan los streams SSE igual que con `/api/recommend`. El payload final trae `"username": null`, `"pages": 0` y `"source": "export"`.
+
+```json
+{ "request_id": "550e8400-e29b-41d4-a716-446655440000", "source": "export", "status": "accepted" }
 ```
 
 ---

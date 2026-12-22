@@ -1,5 +1,5 @@
 """
-main.py — Application entry point.
+main.py - Application entry point.
 
 load_dotenv runs first so every os.getenv() at module-level in imported
 modules sees the correct values.
@@ -12,7 +12,9 @@ import atexit
 import logging
 import os
 
-from flask import Flask
+from io import BytesIO
+
+from flask import Flask, Request
 
 logging.getLogger('httpx').setLevel(logging.WARNING)
 logging.basicConfig(
@@ -25,7 +27,17 @@ from sse import QueueHandler as _QueueHandler
 _queue_handler = _QueueHandler()
 logger.addHandler(_queue_handler)
 
+class InMemoryUploadRequest(Request):
+    # Werkzeug spools uploads over 500 KB to a temp file; uploads must never
+    # touch disk. MAX_CONTENT_LENGTH bounds the buffer.
+    def _get_file_stream(self, total_content_length, content_type, filename=None, content_length=None):
+        return BytesIO()
+
+
 app = Flask(__name__, static_folder='static', static_url_path='')
+app.request_class = InMemoryUploadRequest
+# A real export ZIP is tens of KB; 5 MB covers very large profiles.
+app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024
 
 from limiter import limiter
 limiter.init_app(app)

@@ -28,19 +28,25 @@ Sistema de recomendaciones de películas que analiza el perfil Letterboxd de un 
 
 ```
 letterboxd-recommender/
-├── main.py              # App factory: carga .env, crea Flask app, registra blueprint + re-exports para tests
+├── main.py              # App factory: carga .env, crea Flask app, registra blueprint + re-exports para tests.
+│                        #   Uploads solo en memoria (InMemoryUploadRequest) y MAX_CONTENT_LENGTH = 5 MB
 ├── app.py               # WSGI entry point: `from main import app`
 ├── routes.py            # Blueprint Flask — solo HTTP: parsea input, llama servicios, devuelve JSON
 ├── recommender.py       # Fachada pública: MovieRecommender + re-exports backward-compat
 ├── cache.py             # Cache (Redis + _ExpiringDict), RateLimiter, constantes TTL
 ├── sse.py               # Gestión de streams SSE (colas de logs/recs/status por request_id)
 ├── limiter.py           # Flask-Limiter singleton (patrón deferred init_app)
+├── executors.py         # Pools compartidos: SCRAPE, WORK, PIPELINE (jobs async)
 ├── utils.py             # normalize_title, IS_DEV, export_debug_json
-├── tests/               # Tests pytest: test_routes, test_cache, test_sse, test_infra, test_services
+├── tests/               # Tests pytest: test_routes, test_cache, test_sse, test_infra, test_services,
+│                        #   test_letterboxd_export, test_routes_upload, test_compare_sources
+├── scripts/
+│   └── compare_sources.py  # Paridad scrape vs export (hace requests LIVE a Letterboxd y TMDB)
 │
 ├── infra/               # Capa I/O — sin lógica de negocio
 │   ├── http.py          # Sessions, retry, circuit breaker (IncidentTracker), rate limiters, fallbacks anti-bot
 │   ├── letterboxd.py    # LetterboxdClient: scraping de perfiles con cadena de fallbacks
+│   ├── letterboxd_export.py  # Parser del export de datos (ZIP o ratings/watched.csv), solo stdlib, con guard de zip bomb
 │   ├── tmdb.py          # TmdbClient: search, detalles, similares, watch providers
 │   └── streaming.py     # StreamingClient: JustWatch (primario) + TMDB providers (fallback)
 │
@@ -50,8 +56,10 @@ letterboxd-recommender/
 │   └── recommender.py   # get_recommendations: pipeline completo de generación
 │
 └── static/
-    ├── index.html       # Landing page
-    └── results.html     # Página de resultados con SSE
+    ├── index.html       # Landing page: username o upload del export
+    ├── results.html     # Página de resultados con SSE (/users/<username> y /export/<request_id>)
+    ├── legal.html       # Términos y privacidad (debe reflejar qué datos se procesan)
+    └── app.js           # Helpers compartidos: tema, streams SSE con reconexión, fetchWithTimeout, pollForResult
 ```
 
 ---
@@ -240,17 +248,21 @@ Al agregar tests nuevos, mantener el patrón `import main` y parchear a través 
 | `GET` | `/_health` | — | Estado del sistema + snapshot del circuit breaker |
 | `GET` | `/_incident-status` | 30/min | Circuit breaker detallado (protegido con `INTERNAL_TOKEN`) |
 | `POST` | `/api/get_pages` | 10/min | Devuelve número de páginas del perfil |
-| `POST` | `/api/recommend` | 5/min | Encola el pipeline y devuelve `202 {request_id}`; con `"sync": true` corre inline y devuelve la respuesta completa |
+| `POST` | `/api/recommend` | 5/min (compartido con `/upload`) | Encola el pipeline y devuelve `202 {request_id}`; con `"sync": true` corre inline y devuelve la respuesta completa |
+| `POST` | `/api/recommend/upload` | 5/min (compartido con `/api/recommend`) | Mismo flujo async, alimentado por el export de datos de Letterboxd (multipart: `export` .zip, o `ratings` + `watched` .csv). Se procesa en memoria, nunca a disco. `400` archivo/contenido inválido, `413` sobre `MAX_CONTENT_LENGTH` (5 MB) |
 | `GET` | `/api/result` | 60/min | Resultado del job asíncrono: `202` pendiente, `200` payload final, `404` desconocido/expirado |
 | `GET` | `/api/logs-stream` | 20/min | SSE: logs en tiempo real |
 | `GET` | `/api/recommendations-stream` | 20/min | SSE: recomendaciones según llegan |
 | `GET` | `/api/status-stream` | 20/min | SSE: estado del pipeline |
 | `GET` | `/` | — | Landing page |
 | `GET` | `/users/<username>` | - | Página de resultados (la que usa el frontend) |
+| `GET` | `/export/<request_id>` | - | Resultados de un upload: lee localStorage o `/api/result`, nunca re-ejecuta (el archivo ya no existe) |
 | `GET` | `/<username>` | - | Resultados, URL antigua; tambien sirve assets de static/ |
 | `GET` | `/legal` | - | Términos de uso y privacidad |
 
 **Validación de username:** `^[a-zA-Z0-9_-]{1,50}$`
+
+**Validación de request_id en `/export/` y en el upload:** `^[a-zA-Z0-9_-]{1,64}$`
 
 ---
 

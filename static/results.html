@@ -399,7 +399,12 @@
   <script>
     // Global variables
     // Last path segment: works for /users/<name> and legacy /<name> links.
-    const username = decodeURIComponent(window.location.pathname.split('/').filter(Boolean).pop() || '');
+    // /export/<request_id> shows a data export upload: no username, and the
+    // result can only be read back, never re-run (the file is gone).
+    const exportMatch = window.location.pathname.match(/^\/export\/([A-Za-z0-9_-]+)\/?$/);
+    const exportRequestId = exportMatch ? exportMatch[1] : null;
+    const username = exportRequestId ? '' : decodeURIComponent(window.location.pathname.split('/').filter(Boolean).pop() || '');
+    const displayName = exportRequestId ? 'your export' : username;
     let moviesData = [];
     let originalMoviesData = [];
     let selectedPlatforms = new Set();
@@ -407,8 +412,8 @@
     let userCountryName = 'Global';
     let userCountryCode = '';
     let statusEventSource = null;
-    document.title = `Results for ${username}`;
-    document.getElementById('pageTitle').textContent = `For: ${username}`;
+    document.title = `Results for ${displayName}`;
+    document.getElementById('pageTitle').textContent = `For: ${displayName}`;
 
     // Format milliseconds to MM:SS display for timer.
     function formatTime(ms) {
@@ -433,7 +438,7 @@
 
     // Initialize app
     async function init() {
-      const cacheKey = `lb_data_${username}`;
+      const cacheKey = exportRequestId ? `lb_data_export_${exportRequestId}` : `lb_data_${username}`;
       const cached = localStorage.getItem(cacheKey);
       const CACHE_TTL_MS = 30 * 60 * 1000; // matches the server's fresh-profile TTL
 
@@ -454,6 +459,11 @@
           console.error("Cache parse error", e);
           localStorage.removeItem(cacheKey);
         }
+      }
+
+      if (exportRequestId) {
+        await loadExportResult(exportRequestId);
+        return;
       }
 
       // Fetch from API if no cache - with live timer
@@ -478,7 +488,7 @@
               return;
             }
             const rating = Number(payload.user_rating || 0).toFixed(1);
-            liveStatusDisplay.textContent = `Analyzing: ${payload.title} — ${payload.username}'s rating: ${rating}`;
+            liveStatusDisplay.textContent = `Analyzing: ${payload.title} - ${payload.username}'s rating: ${rating}`;
             liveStatusDisplay.style.display = 'block';
           } catch (err) {
             console.warn('Status stream parse error', err);
@@ -486,7 +496,7 @@
         },
         (state) => {
           if (state === 'reconnecting') {
-            liveStatusDisplay.textContent = 'Reconnecting…';
+            liveStatusDisplay.textContent = 'Reconnecting...';
             liveStatusDisplay.style.display = 'block';
           } else if (state === 'failed') {
             liveStatusDisplay.style.display = 'none';
@@ -541,6 +551,21 @@
       }
     }
 
+    // Read back an export upload's job; the server keeps it for JOB_RESULT_TTL.
+    async function loadExportResult(requestId) {
+      try {
+        const res = await fetch(`/api/result?request_id=${encodeURIComponent(requestId)}`);
+        if (res.status === 404) throw new Error('This result has expired. Upload your export again from the home page.');
+        const data = res.status === 202 ? await pollForResult(requestId) : await res.json();
+        if (!res.ok && res.status !== 202) throw new Error(data.error || 'Unknown error');
+        render(data);
+        document.getElementById('loader').style.display = 'none';
+      } catch (e) {
+        document.querySelector('.spinner').textContent = "Error loading";
+        document.querySelector('.loading-overlay div:last-child').textContent = e.message;
+      }
+    }
+
     // Render the complete recommendation payload into the page.
     function render(data) {
       moviesData = data.recommendations || [];
@@ -551,7 +576,7 @@
       }
 
       document.getElementById('pageSub').textContent =
-        `Based on your profile. Region: ${userCountryName} ${countryCodeToFlag(userCountryCode)}`;
+        `Based on your ${exportRequestId ? 'Letterboxd export' : 'profile'}. Region: ${userCountryName} ${countryCodeToFlag(userCountryCode)}`;
 
       const toChips = arr => arr.length
         ? arr.map(v => `<span class="pref-chip">${v}</span>`).join('')
@@ -736,7 +761,7 @@
 
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Recommendations");
-      XLSX.writeFile(wb, `recommendations_${username}_${Date.now()}.xlsx`);
+      XLSX.writeFile(wb, `recommendations_${username || 'export'}_${Date.now()}.xlsx`);
     }
   </script>
 </body>
