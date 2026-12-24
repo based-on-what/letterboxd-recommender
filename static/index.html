@@ -675,6 +675,10 @@
       shownMovieIds.clear();
     }
 
+    // The server stops processing seed films once it has this many candidates;
+    // without it every 4+ star film is processed (~5 min for 200 seeds).
+    const RECOMMENDATION_COUNT = 100;
+
     // Kick off the recommendation workflow for a provided username.
     function startProcess() {
       const username = document.getElementById('username').value.trim();
@@ -683,7 +687,7 @@
         submit: (requestId) => fetchWithTimeout('/api/recommend', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({username, country: userCountry, request_id: requestId})
+          body: JSON.stringify({username, country: userCountry, count: RECOMMENDATION_COUNT, request_id: requestId})
         }),
         cacheKey: () => `lb_data_${username}`,
         resultsUrl: () => `/users/${encodeURIComponent(username)}`,
@@ -701,6 +705,7 @@
           const form = new FormData();
           form.append(field, file);
           form.append('country', userCountry);
+          form.append('count', RECOMMENDATION_COUNT);
           form.append('request_id', requestId);
           return fetchWithTimeout('/api/recommend/upload', {method: 'POST', body: form});
         },

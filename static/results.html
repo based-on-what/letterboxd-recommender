@@ -517,6 +517,8 @@
             username: username,
             country: userCountryCode,
             include_streaming: true,
+            // Same early stop as the home page; keep the two values equal.
+            count: 100,
             request_id: requestId
           })
         });

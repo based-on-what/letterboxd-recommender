@@ -46,6 +46,15 @@ def test_tmdb_attribution_uses_required_notice_and_logo():
     assert notice in client.get('/').data
 
 
+def test_frontend_requests_enable_early_stop():
+    # Without count the server processes every 4+ star seed film (~5 min).
+    client = main.app.test_client()
+    home = client.get('/').data
+    assert b'count: RECOMMENDATION_COUNT' in home
+    assert b"form.append('count', RECOMMENDATION_COUNT)" in home
+    assert b'count: 100,' in client.get('/users/someone').data
+
+
 def test_no_cors_headers_for_cross_origin_requests():
     # The frontend is same-origin; no route should hand out CORS headers.
     client = main.app.test_client()
