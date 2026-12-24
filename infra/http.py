@@ -207,7 +207,10 @@ cloudscraper_session = _cloudscraper_lib.create_scraper() if _cloudscraper_lib e
 # ---------------------------------------------------------------------------
 # Rate limiters — one per external service
 # ---------------------------------------------------------------------------
-tmdb_limiter = RateLimiter(min_interval=0.1, name='tmdb')
+# TMDB documents its limit as "somewhere in the 40 requests per second range"
+# (developer.themoviedb.org/docs/rate-limiting); ~33/s leaves headroom, and
+# TmdbClient._get retries a 429. At 10/s a 430-film profile took ~5 minutes.
+tmdb_limiter = RateLimiter(min_interval=0.03, name='tmdb')
 letterboxd_limiter = RateLimiter(min_interval=0.15, name='letterboxd')
 streaming_limiter = RateLimiter(min_interval=0.1, name='streaming')
 

@@ -6,6 +6,7 @@ No scraping, no streaming logic, no recommendation logic.
 """
 
 import logging
+import time
 
 from cache import cache, ONE_DAY
 from infra.http import TMDB_HTTP_TIMEOUT, session, tmdb_limiter
@@ -13,6 +14,14 @@ from infra.http import TMDB_HTTP_TIMEOUT, session, tmdb_limiter
 logger = logging.getLogger("letterboxd-recommender")
 
 _TMDB_BASE = "https://api.themoviedb.org/3"
+_MAX_RETRY_AFTER_SECONDS = 5.0
+
+
+def _retry_after_seconds(response) -> float:
+    try:
+        return min(float(response.headers.get('Retry-After', 1)), _MAX_RETRY_AFTER_SECONDS)
+    except ValueError:
+        return 1.0
 
 
 class TmdbClient:
@@ -43,16 +52,20 @@ class TmdbClient:
         merged_params = dict(params or {})
         merged_params.update(auth_params)
 
-        tmdb_limiter.wait()
         try:
             merged_headers = dict(session.headers)
             merged_headers.update(auth_headers)
-            r = session.get(
-                f"{_TMDB_BASE}{path}",
-                params=merged_params,
-                headers=merged_headers,
-                timeout=TMDB_HTTP_TIMEOUT,
-            )
+            for attempt in range(2):
+                tmdb_limiter.wait()
+                r = session.get(
+                    f"{_TMDB_BASE}{path}",
+                    params=merged_params,
+                    headers=merged_headers,
+                    timeout=TMDB_HTTP_TIMEOUT,
+                )
+                if r.status_code != 429 or attempt:
+                    break
+                time.sleep(_retry_after_seconds(r))
             if r.status_code == 200:
                 return r
             if not self._auth_warning_emitted:

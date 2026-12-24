@@ -15,6 +15,29 @@ def test_safe_get_success():
         assert r._lb._safe_get('http://x') is not None
 
 
+def test_tmdb_get_retries_once_after_429():
+    from infra import tmdb
+    throttled = _resp({}, 429)
+    throttled.headers = {'Retry-After': '2'}
+    client = tmdb.TmdbClient('k')
+    with patch.object(tmdb.session, 'get', side_effect=[throttled, _resp({'ok': 1})]) as get, \
+         patch.object(tmdb.tmdb_limiter, 'wait'), \
+         patch.object(tmdb.time, 'sleep') as sleep:
+        assert client._get('/movie/1').json() == {'ok': 1}
+    assert get.call_count == 2
+    sleep.assert_called_once_with(2.0)
+
+
+def test_tmdb_get_gives_up_after_second_429():
+    from infra import tmdb
+    throttled = _resp({}, 429)
+    throttled.headers = {}
+    with patch.object(tmdb.session, 'get', return_value=throttled) as get, \
+         patch.object(tmdb.time, 'sleep'):
+        assert tmdb.TmdbClient('k')._get('/movie/1') is None
+    assert get.call_count == 2
+
+
 def test_get_page_count():
     html = '<li class="paginate-page">1</li><li class="paginate-page">3</li>'
     r = main.MovieRecommender()
